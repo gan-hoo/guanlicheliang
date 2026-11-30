@@ -317,7 +317,8 @@ struct LastTripCard: View {
                     .fill(Color.primary.opacity(0.05))
                 if let route {
                     TrackMapView(tracks: [route], tracksID: trip.id.uuidString, lineWidth: 4, interactive: false,
-                                 edgePadding: UIEdgeInsets(top: 24, left: 24, bottom: 24, right: 24))
+                                 edgePadding: UIEdgeInsets(top: 24, left: 24, bottom: 24, right: 24),
+                                 showsDots: false)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }

@@ -13,15 +13,39 @@ final class RouteGradientPolyline: MKPolyline {
     var colors: [UIColor] = []
 }
 
-/// 起点 / 终点的小圆点
+/// 起点 / 终点的小圆点（点一下显示时间、速度、距离）
 final class RouteEndpointAnnotation: NSObject, MKAnnotation {
     enum Kind { case start, end }
     let kind: Kind
     let coordinate: CLLocationCoordinate2D
+    let title: String?
+    let subtitle: String?
+    /// 回放时间轴上的时刻
+    let playTime: Double
 
-    init(kind: Kind, coordinate: CLLocationCoordinate2D) {
+    init(kind: Kind, frame: RouteFrame, title: String, subtitle: String) {
         self.kind = kind
-        self.coordinate = coordinate
+        self.coordinate = frame.coordinate
+        self.title = title
+        self.subtitle = subtitle
+        self.playTime = frame.time
+    }
+}
+
+/// 轨迹上的打点（点一下显示时间、速度、距离；回放时点一下跳到这个时刻）
+final class RouteDotAnnotation: NSObject, MKAnnotation {
+    let coordinate: CLLocationCoordinate2D
+    let title: String?
+    let subtitle: String?
+    let playTime: Double
+    let band: SpeedBand
+
+    init(frame: RouteFrame, title: String, subtitle: String) {
+        self.coordinate = frame.coordinate
+        self.title = title
+        self.subtitle = subtitle
+        self.playTime = frame.time
+        self.band = SpeedBand.band(forKmh: frame.speedKmh)
     }
 }
 
@@ -70,6 +94,10 @@ struct TrackMapView: UIViewRepresentable {
     var edgePadding = UIEdgeInsets(top: 64, left: 36, bottom: 64, right: 36)
     var playhead: Playhead? = nil
     var follow: Bool = false
+    /// 轨迹上打点（首页小地图不打）
+    var showsDots: Bool = true
+    /// 点了某个点：传回它在回放时间轴上的时刻
+    var onSelectTime: ((Double) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -90,6 +118,7 @@ struct TrackMapView: UIViewRepresentable {
     func updateUIView(_ map: RouteMKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.lineWidth = lineWidth
+        coordinator.onSelectTime = onSelectTime
 
         if coordinator.tracksID != tracksID {
             coordinator.tracksID = tracksID
@@ -107,11 +136,27 @@ struct TrackMapView: UIViewRepresentable {
                 map.addOverlay(line, level: .aboveRoads)
                 rect = rect.union(line.boundingMapRect)
             }
-            if let first = tracks.first(where: { !$0.coordinates.isEmpty })?.coordinates.first {
-                map.addAnnotation(RouteEndpointAnnotation(kind: .start, coordinate: first))
-            }
-            if let last = tracks.last(where: { !$0.coordinates.isEmpty })?.coordinates.last {
-                map.addAnnotation(RouteEndpointAnnotation(kind: .end, coordinate: last))
+            // 起终点 + 打点
+            let frames = RouteTimeline.frames(for: tracks)
+            if let first = frames.first, let last = frames.last {
+                let calendar = Calendar.current
+                let formatter = calendar.isDate(first.clock, inSameDayAs: last.clock) ? Fmt.playbackClock : Fmt.playbackDayClock
+                func subtitle(_ frame: RouteFrame) -> String {
+                    "\(Int(frame.speedKmh.rounded())) km/h · 已行驶 \(Fmt.distance(frame.distance))"
+                }
+                if showsDots {
+                    for dot in RouteTimeline.dots(from: frames) {
+                        map.addAnnotation(RouteDotAnnotation(frame: dot,
+                                                             title: formatter.string(from: dot.clock),
+                                                             subtitle: subtitle(dot)))
+                    }
+                }
+                map.addAnnotation(RouteEndpointAnnotation(kind: .start, frame: first,
+                                                          title: "起点 \(formatter.string(from: first.clock))",
+                                                          subtitle: subtitle(first)))
+                map.addAnnotation(RouteEndpointAnnotation(kind: .end, frame: last,
+                                                          title: "终点 \(formatter.string(from: last.clock))",
+                                                          subtitle: subtitle(last)))
             }
             if !rect.isNull {
                 // 很短的行程也留一点范围，不要放大到看不清街道
@@ -155,6 +200,15 @@ struct TrackMapView: UIViewRepresentable {
         var lineWidth: CGFloat = 5
         var playheadAnnotation: PlayheadAnnotation?
         var playheadHeading: Double = 0
+        var onSelectTime: ((Double) -> Void)?
+
+        func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+            if let dot = view.annotation as? RouteDotAnnotation {
+                onSelectTime?(dot.playTime)
+            } else if let endpoint = view.annotation as? RouteEndpointAnnotation {
+                onSelectTime?(endpoint.playTime)
+            }
+        }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let line = overlay as? RouteGradientPolyline {
@@ -192,7 +246,19 @@ struct TrackMapView: UIViewRepresentable {
                 view.image = Self.endpointImage(endpoint.kind)
                 view.displayPriority = .required
                 view.zPriority = .defaultUnselected
-                view.canShowCallout = false
+                view.canShowCallout = true
+                return view
+            }
+            if let dot = annotation as? RouteDotAnnotation {
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: "route.dot")
+                    ?? MKAnnotationView(annotation: dot, reuseIdentifier: "route.dot")
+                view.annotation = dot
+                view.image = Self.dotImage(dot.band)
+                // 点挤在一起时（缩小地图）系统会自动隐藏一部分，放大后再出现
+                view.displayPriority = .defaultLow
+                view.collisionMode = .circle
+                view.zPriority = .min
+                view.canShowCallout = true
                 return view
             }
             if let playhead = annotation as? PlayheadAnnotation {
@@ -203,6 +269,29 @@ struct TrackMapView: UIViewRepresentable {
                 return view
             }
             return nil
+        }
+
+        private static var dotImages: [SpeedBand: UIImage] = [:]
+
+        /// 打点：白底 + 速度颜色的圈（图片比圆点大一圈，方便点中）
+        static func dotImage(_ band: SpeedBand) -> UIImage {
+            if let cached = dotImages[band] { return cached }
+            let size: CGFloat = 22
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+            let image = renderer.image { ctx in
+                let dot = CGRect(x: (size - 11) / 2, y: (size - 11) / 2, width: 11, height: 11)
+                ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 0.5), blur: 1.5,
+                                        color: UIColor.black.withAlphaComponent(0.25).cgColor)
+                UIColor.white.setFill()
+                UIBezierPath(ovalIn: dot).fill()
+                ctx.cgContext.setShadow(offset: .zero, blur: 0, color: nil)
+                band.uiColor.setStroke()
+                let ring = UIBezierPath(ovalIn: dot.insetBy(dx: 1.5, dy: 1.5))
+                ring.lineWidth = 3
+                ring.stroke()
+            }
+            dotImages[band] = image
+            return image
         }
 
         /// 起点绿色、终点红色的小圆点，白边 + 阴影
@@ -323,39 +412,23 @@ struct TripMapPreview: View {
     }
 }
 
-// MARK: - 回放
+// MARK: - 时间轴（回放和打点共用）
 
-/// 轨迹回放：按真实时间（乘倍速）沿轨迹移动。多段行程依次播放，段与段之间的空档跳过。
-@MainActor
-final class TrackPlayer: NSObject, ObservableObject {
-    struct Frame {
-        let time: Double
-        let coordinate: CLLocationCoordinate2D
-        let speedKmh: Double
-        let clock: Date
-        let distance: Double
-    }
+/// 时间轴上的一个点
+struct RouteFrame {
+    /// 回放时间轴上的秒数（多段行程首尾相接，中间的空档跳过）
+    let time: Double
+    let coordinate: CLLocationCoordinate2D
+    let speedKmh: Double
+    /// 真实时间
+    let clock: Date
+    /// 从第一段行程起点开始累计的距离（米）
+    let distance: Double
+}
 
-    struct State {
-        var playhead: Playhead
-        var speedKmh: Double
-        var clock: Date
-        var distance: Double
-    }
-
-    static let rates: [Double] = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600]
-
-    let frames: [Frame]
-    let duration: Double
-    @Published var time: Double = 0
-    @Published private(set) var isPlaying = false
-    @Published var rate: Double
-
-    private var link: CADisplayLink?
-    private var lastTimestamp: CFTimeInterval?
-
-    init(tracks: [RouteTrack]) {
-        var frames: [Frame] = []
+enum RouteTimeline {
+    static func frames(for tracks: [RouteTrack]) -> [RouteFrame] {
+        var frames: [RouteFrame] = []
         var offset = 0.0
         var distance = 0.0
         for track in tracks {
@@ -366,15 +439,71 @@ final class TrackPlayer: NSObject, ObservableObject {
                     distance += Geo.distance(lat1: previous.coordinate.latitude, lon1: previous.coordinate.longitude,
                                              lat2: track.coordinates[i].latitude, lon2: track.coordinates[i].longitude)
                 }
-                frames.append(Frame(time: offset + max(0, track.times[i].timeIntervalSince(start)),
-                                    coordinate: track.coordinates[i],
-                                    speedKmh: track.speedsKmh[i],
-                                    clock: track.times[i],
-                                    distance: distance))
+                frames.append(RouteFrame(time: offset + max(0, track.times[i].timeIntervalSince(start)),
+                                         coordinate: track.coordinates[i],
+                                         speedKmh: track.speedsKmh[i],
+                                         clock: track.times[i],
+                                         distance: distance))
             }
             // 下一段行程紧接着播（空档留 1 秒）
             offset = (frames.last?.time ?? offset) + 1
         }
+        return frames
+    }
+
+    static let dotIntervals: [Double] = [5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600]
+
+    /// 轨迹打点：每隔相同的时间打一个点，所以开得快的地方点距大、开得慢的地方点距小，一眼能看出快慢。
+    /// 时间间隔按总时长自动选（全程大约 120 个点）；停车时同一个地方不重复打，离起终点太近的不打。
+    static func dots(from frames: [RouteFrame]) -> [RouteFrame] {
+        guard let first = frames.first, let last = frames.last, last.time > 0 else { return [] }
+        let target = last.time / 120
+        let interval = dotIntervals.first { $0 >= target } ?? dotIntervals[dotIntervals.count - 1]
+        func meters(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+            Geo.distance(lat1: a.latitude, lon1: a.longitude, lat2: b.latitude, lon2: b.longitude)
+        }
+        var result: [RouteFrame] = []
+        var nextTime = interval
+        var previous = first.coordinate
+        for frame in frames {
+            guard frame.time >= nextTime else { continue }
+            while nextTime <= frame.time {
+                nextTime += interval
+            }
+            guard meters(frame.coordinate, previous) >= 15,
+                  meters(frame.coordinate, last.coordinate) >= 20 else { continue }
+            result.append(frame)
+            previous = frame.coordinate
+        }
+        return result
+    }
+}
+
+// MARK: - 回放
+
+/// 轨迹回放：按真实时间（乘倍速）沿轨迹移动。多段行程依次播放，段与段之间的空档跳过。
+@MainActor
+final class TrackPlayer: NSObject, ObservableObject {
+    struct State {
+        var playhead: Playhead
+        var speedKmh: Double
+        var clock: Date
+        var distance: Double
+    }
+
+    static let rates: [Double] = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600]
+
+    let frames: [RouteFrame]
+    let duration: Double
+    @Published var time: Double = 0
+    @Published private(set) var isPlaying = false
+    @Published var rate: Double
+
+    private var link: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval?
+
+    init(tracks: [RouteTrack]) {
+        let frames = RouteTimeline.frames(for: tracks)
         self.frames = frames
         self.duration = frames.last?.time ?? 0
         // 默认倍速：整段大约 30 秒播完
@@ -515,7 +644,11 @@ struct FullScreenTripMap: View {
                          lineWidth: 6,
                          edgePadding: UIEdgeInsets(top: 48, left: 40, bottom: 240, right: 40),
                          playhead: state?.playhead,
-                         follow: follow)
+                         follow: follow,
+                         onSelectTime: { time in
+                             // 点了轨迹上的点：回放跳到那个时刻（正在播就接着播）
+                             player.time = min(max(0, time), player.duration)
+                         })
                 .ignoresSafeArea(edges: .bottom)
                 .safeAreaInset(edge: .bottom) {
                     controls(state)
