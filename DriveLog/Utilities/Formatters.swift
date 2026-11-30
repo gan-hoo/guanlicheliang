@@ -15,6 +15,9 @@ enum Fmt {
     static let dateShort = makeFormatter("M月d日")
     static let dateTimeShort = makeFormatter("M月d日 HH:mm")
     static let dateTimeFull = makeFormatter("yyyy年M月d日 HH:mm")
+    /// 轨迹回放的时间
+    static let playbackClock = makeFormatter("HH:mm:ss")
+    static let playbackDayClock = makeFormatter("M月d日 HH:mm:ss")
     static let time = makeFormatter("HH:mm")
     static let monthTitle = makeFormatter("yyyy年M月")
     static let monthShort = makeFormatter("M月")

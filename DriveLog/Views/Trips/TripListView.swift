@@ -15,7 +15,8 @@ struct TripListView: View {
     @State private var showDayPicker = false
     @State private var pickedDay = Date()
     /// 汇总卡里的路线（筛选时间内所有行程）
-    @State private var routeSegments: [SpeedSegment] = []
+    @State private var routeTracks: [RouteTrack] = []
+    @State private var routeAutoplay = false
     @State private var routeLoading = false
     @State private var routeSpeedSamples: [ChartSample] = []
     @State private var routeAltitudeSamples: [ChartSample] = []
@@ -426,9 +427,7 @@ struct TripListView: View {
                 Text("\(periodTitle)的所有行程会被删除，轨迹和导出的 GPX / CSV 文件也会一起删除。")
             }
             .fullScreenCover(isPresented: $showRouteFullMap) {
-                FullScreenTripMap(segments: routeSegments,
-                                  start: filteredTrips.last?.startCoordinate,
-                                  end: filteredTrips.first?.endCoordinate)
+                FullScreenTripMap(tracks: routeTracks, tracksID: routeKey, autoplay: routeAutoplay)
             }
             .task(id: routeKey) {
                 await loadRoutes()
@@ -448,30 +447,28 @@ struct TripListView: View {
                 trips.last?.id.uuidString ?? ""].joined(separator: "|")
     }
 
-    /// 读取筛选时间内所有行程的轨迹，合成一张地图。
-    /// 行程不多时按每个点的速度上色（和行程详情一样）；超过 30 段时每段行程按平均速度一种颜色，避免地图太卡。
+    /// 读取筛选时间内所有行程的轨迹，合成一张地图（每段行程一条，按速度渐变上色），也用来回放。
+    /// 行程很多时每段少取一些点，避免太卡。
     private func loadRoutes() async {
         guard displayMode == .summary else { return }
         let trips = filteredTrips
         guard !trips.isEmpty else {
-            routeSegments = []
+            routeTracks = []
             return
         }
-        routeSegments = []
+        routeTracks = []
         routeSpeedSamples = []
         routeAltitudeSamples = []
         routeLoading = true
         // 从早到晚
-        let items = trips.reversed().map { ($0.id, SpeedBand.band(forKmh: $0.averageMovingSpeed * 3.6)) }
-        let perTripColors = items.count > 30
-        let maxPoints = max(30, 6000 / items.count)
+        let items = trips.reversed().map(\.id)
+        let maxPoints = max(40, 8000 / items.count)
         let maxSamples = max(20, 600 / items.count)
-        let result = await Task.detached(priority: .userInitiated) { () -> ([SpeedSegment], [ChartSample], [ChartSample]) in
-            var all: [SpeedSegment] = []
+        let result = await Task.detached(priority: .userInitiated) { () -> ([RouteTrack], [ChartSample], [ChartSample]) in
+            var tracks: [RouteTrack] = []
             var speeds: [ChartSample] = []
             var altitudes: [ChartSample] = []
-            for (index, item) in items.enumerated() {
-                let (id, averageBand) = item
+            for (index, id) in items.enumerated() {
                 if Task.isCancelled { break }
                 let points = TrackStore.readPoints(for: id)
                 // 曲线：每段行程单独一条线（series），行程之间不连线
@@ -481,23 +478,14 @@ struct TripListView: View {
                 for sample in TrackAnalysis.altitudeSamples(for: points, maxCount: maxSamples) {
                     altitudes.append(ChartSample(id: altitudes.count, date: sample.date, value: sample.value, series: index))
                 }
-                for segment in TrackAnalysis.segments(for: points, maxPoints: maxPoints) {
-                    if perTripColors, let last = all.last, last.band == averageBand,
-                       last.coordinates.last.map({ $0.latitude == segment.coordinates.first?.latitude && $0.longitude == segment.coordinates.first?.longitude }) == true {
-                        // 同一段行程按平均速度一种颜色：把相邻的折线接起来，减少地图上的折线数量
-                        all[all.count - 1] = SpeedSegment(id: last.id, band: averageBand,
-                                                          coordinates: last.coordinates + segment.coordinates.dropFirst())
-                    } else {
-                        all.append(SpeedSegment(id: all.count,
-                                                band: perTripColors ? averageBand : segment.band,
-                                                coordinates: segment.coordinates))
-                    }
+                if let track = TrackAnalysis.route(for: points, id: index, maxPoints: maxPoints) {
+                    tracks.append(track)
                 }
             }
-            return (all, speeds, altitudes)
+            return (tracks, speeds, altitudes)
         }.value
         guard !Task.isCancelled else { return }
-        routeSegments = result.0
+        routeTracks = result.0
         routeSpeedSamples = result.1
         routeAltitudeSamples = result.2
         routeLoading = false
@@ -507,12 +495,12 @@ struct TripListView: View {
     @ViewBuilder
     private var routeMap: some View {
         Group {
-            if routeLoading && routeSegments.isEmpty {
+            if routeLoading && routeTracks.isEmpty {
                 ZStack {
                     Color(uiColor: .tertiarySystemFill)
                     ProgressView()
                 }
-            } else if routeSegments.isEmpty {
+            } else if routeTracks.isEmpty {
                 ZStack {
                     Color(uiColor: .tertiarySystemFill)
                     Text("没有轨迹数据")
@@ -520,30 +508,16 @@ struct TripListView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                TripMapView(segments: routeSegments,
-                            start: filteredTrips.last?.startCoordinate,
-                            end: filteredTrips.first?.endCoordinate)
-                    .id(routeKey)
-                    .overlay(alignment: .topTrailing) {
-                        Button {
-                            showRouteFullMap = true
-                        } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.body.weight(.semibold))
-                                .frame(width: 40, height: 40)
-                                .glassCircle(interactive: false)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(10)
-                    }
-                    .overlay(alignment: .bottom) {
-                        SpeedLegendView()
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .glassCapsule()
-                            .padding(10)
-                    }
+                TripMapPreview(tracks: routeTracks,
+                               tracksID: routeKey,
+                               onExpand: {
+                                   routeAutoplay = false
+                                   showRouteFullMap = true
+                               },
+                               onPlay: {
+                                   routeAutoplay = true
+                                   showRouteFullMap = true
+                               })
             }
         }
     }

@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import SwiftUI
+import UIKit
 
 /// 地图按速度分段上色：<30 / 30–60 / 60–90 / 90–110 / >110 km/h
 enum SpeedBand: Int, CaseIterable, Identifiable {
@@ -37,12 +38,17 @@ enum SpeedBand: Int, CaseIterable, Identifiable {
         case .fast: return Color(red: 0.89, green: 0.16, blue: 0.20)
         }
     }
+
+    /// 地图渐变轨迹用
+    var uiColor: UIColor { UIColor(color) }
 }
 
-struct SpeedSegment: Identifiable {
+/// 地图上画的一条轨迹（一段行程）：坐标、每个点的速度（km/h）和时间。回放也用它。
+struct RouteTrack: Identifiable {
     let id: Int
-    let band: SpeedBand
     let coordinates: [CLLocationCoordinate2D]
+    let speedsKmh: [Double]
+    let times: [Date]
 }
 
 struct ChartSample: Identifiable {
@@ -84,38 +90,31 @@ enum TrackAnalysis {
         return out
     }
 
-    /// 按速度区间切成多段折线
-    static func segments(for points: [TrackPoint], maxPoints: Int = 5000) -> [SpeedSegment] {
-        guard points.count >= 2 else { return [] }
+    /// 地图轨迹：点太多时等间隔抽稀；没抽稀时对坐标做轻微平滑，去掉 GPS 的小锯齿（起点和终点不动）
+    static func route(for points: [TrackPoint], id: Int = 0, maxPoints: Int = 3000) -> RouteTrack? {
+        guard points.count >= 2 else { return nil }
         let speeds = smoothed(speedsKmh(points), radius: 2)
 
-        var indices: [Int] = []
-        let step = max(1, points.count / maxPoints)
-        var i = 0
-        while i < points.count {
-            indices.append(i)
-            i += step
-        }
+        let step = max(1, points.count / max(2, maxPoints))
+        var indices = Array(stride(from: 0, to: points.count, by: step))
         if indices.last != points.count - 1 {
             indices.append(points.count - 1)
         }
 
-        var segments: [SpeedSegment] = []
-        var currentBand = SpeedBand.band(forKmh: speeds[indices[0]])
-        var coords: [CLLocationCoordinate2D] = [points[indices[0]].coordinate]
-        for idx in indices.dropFirst() {
-            let band = SpeedBand.band(forKmh: speeds[idx])
-            coords.append(points[idx].coordinate)
-            if band != currentBand {
-                segments.append(SpeedSegment(id: segments.count, band: currentBand, coordinates: coords))
-                coords = [points[idx].coordinate]
-                currentBand = band
+        var coordinates = indices.map { points[$0].coordinate }
+        if step == 1 && coordinates.count > 4 {
+            var smoothedCoords = coordinates
+            for i in 1..<(coordinates.count - 1) {
+                let a = coordinates[i - 1], b = coordinates[i], c = coordinates[i + 1]
+                smoothedCoords[i] = CLLocationCoordinate2D(latitude: (a.latitude + 2 * b.latitude + c.latitude) / 4,
+                                                           longitude: (a.longitude + 2 * b.longitude + c.longitude) / 4)
             }
+            coordinates = smoothedCoords
         }
-        if coords.count >= 2 {
-            segments.append(SpeedSegment(id: segments.count, band: currentBand, coordinates: coords))
-        }
-        return segments
+        return RouteTrack(id: id,
+                          coordinates: coordinates,
+                          speedsKmh: indices.map { speeds[$0] },
+                          times: indices.map { points[$0].timestamp })
     }
 
     static func speedSamples(for points: [TrackPoint], maxCount: Int = 300) -> [ChartSample] {

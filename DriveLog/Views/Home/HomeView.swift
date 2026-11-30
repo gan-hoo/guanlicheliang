@@ -303,7 +303,7 @@ struct VehicleOverviewCard: View {
 /// 最近行程：小地图 + 概要
 struct LastTripCard: View {
     let trip: Trip
-    @State private var segments: [SpeedSegment] = []
+    @State private var route: RouteTrack?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -315,8 +315,9 @@ struct LastTripCard: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(Color.primary.opacity(0.05))
-                if !segments.isEmpty {
-                    TripMapView(segments: segments, start: trip.startCoordinate, end: trip.endCoordinate, lineWidth: 4)
+                if let route {
+                    TrackMapView(tracks: [route], tracksID: trip.id.uuidString, lineWidth: 4, interactive: false,
+                                 edgePadding: UIEdgeInsets(top: 24, left: 24, bottom: 24, right: 24))
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
@@ -331,9 +332,9 @@ struct LastTripCard: View {
             let points = await Task.detached(priority: .utility) {
                 TrackStore.readPoints(for: id)
             }.value
-            let built = TrackAnalysis.segments(for: points, maxPoints: 800)
+            let built = TrackAnalysis.route(for: points, maxPoints: 800)
             withAnimation(.easeOut(duration: 0.35)) {
-                segments = built
+                route = built
             }
         }
     }

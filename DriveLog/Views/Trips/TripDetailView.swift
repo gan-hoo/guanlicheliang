@@ -8,11 +8,12 @@ struct TripDetailView: View {
     @Query(sort: \Vehicle.createdAt) private var vehicles: [Vehicle]
 
     @State private var isLoading = true
-    @State private var segments: [SpeedSegment] = []
+    @State private var route: RouteTrack?
     @State private var speedSamples: [ChartSample] = []
     @State private var altitudeSamples: [ChartSample] = []
     @State private var chartKind = 0
     @State private var showFullMap = false
+    @State private var autoplay = false
     @State private var showDeleteConfirm = false
     @State private var gpxURL: URL?
     @State private var csvURL: URL?
@@ -128,7 +129,7 @@ struct TripDetailView: View {
             Text("轨迹和导出的 GPX / CSV 文件也会一起删除。")
         }
         .fullScreenCover(isPresented: $showFullMap) {
-            FullScreenTripMap(segments: segments, start: trip.startCoordinate, end: trip.endCoordinate)
+            FullScreenTripMap(tracks: route.map { [$0] } ?? [], tracksID: trip.id.uuidString, autoplay: autoplay)
         }
         .task {
             await load()
@@ -142,35 +143,23 @@ struct TripDetailView: View {
                 Color(uiColor: .tertiarySystemFill)
                 ProgressView()
             }
-        } else if segments.isEmpty {
+        } else if route == nil {
             ZStack {
                 Color(uiColor: .tertiarySystemFill)
                 Text("没有轨迹数据")
                     .foregroundStyle(.secondary)
             }
         } else {
-            TripMapView(segments: segments, start: trip.startCoordinate, end: trip.endCoordinate)
-                .overlay(alignment: .topTrailing) {
-                    // 玻璃不接管触摸（interactive 的玻璃会吃掉点击），整个圆都能点
-                    Button {
-                        showFullMap = true
-                    } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 40, height: 40)
-                            .glassCircle(interactive: false)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(10)
-                }
-                .overlay(alignment: .bottom) {
-                    SpeedLegendView()
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .glassCapsule()
-                        .padding(10)
-                }
+            TripMapPreview(tracks: route.map { [$0] } ?? [],
+                           tracksID: trip.id.uuidString,
+                           onExpand: {
+                               autoplay = false
+                               showFullMap = true
+                           },
+                           onPlay: {
+                               autoplay = true
+                               showFullMap = true
+                           })
         }
     }
 
@@ -180,7 +169,7 @@ struct TripDetailView: View {
         let points = await Task.detached(priority: .userInitiated) {
             TrackStore.readPoints(for: id)
         }.value
-        segments = TrackAnalysis.segments(for: points)
+        route = TrackAnalysis.route(for: points)
         speedSamples = TrackAnalysis.speedSamples(for: points)
         altitudeSamples = TrackAnalysis.altitudeSamples(for: points)
         isLoading = false
