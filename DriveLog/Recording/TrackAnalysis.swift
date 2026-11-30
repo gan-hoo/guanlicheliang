@@ -39,8 +39,17 @@ enum SpeedBand: Int, CaseIterable, Identifiable {
         }
     }
 
-    /// 地图渐变轨迹用
     var uiColor: UIColor { UIColor(color) }
+
+    /// 地图上用的颜色：在原色里掺一些白，细线条看起来更柔和
+    var mapUIColor: UIColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        let mix: CGFloat = 0.3
+        return UIColor(red: r + (1 - r) * mix, green: g + (1 - g) * mix, blue: b + (1 - b) * mix, alpha: 1)
+    }
+
+    var mapColor: Color { Color(uiColor: mapUIColor) }
 }
 
 /// 地图上画的一条轨迹（一段行程）：坐标、每个点的速度（km/h）和时间。回放也用它。

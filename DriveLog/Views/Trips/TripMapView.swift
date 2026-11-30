@@ -89,7 +89,7 @@ struct TrackMapView: UIViewRepresentable {
     let tracks: [RouteTrack]
     /// 轨迹内容的标识，变了才重新画（回放时每帧都会刷新视图，不能每次都重画轨迹）
     let tracksID: String
-    var lineWidth: CGFloat = 5
+    var lineWidth: CGFloat = 3
     var interactive: Bool = true
     var edgePadding = UIEdgeInsets(top: 64, left: 36, bottom: 64, right: 36)
     var playhead: Playhead? = nil
@@ -104,8 +104,8 @@ struct TrackMapView: UIViewRepresentable {
     func makeUIView(context: Context) -> RouteMKMapView {
         let map = RouteMKMapView()
         map.delegate = context.coordinator
+        // 淡化底图，保留地点名称（和参考图一样）
         let config = MKStandardMapConfiguration(emphasisStyle: .muted)
-        config.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = config
         map.isRotateEnabled = false
         map.isPitchEnabled = false
@@ -131,7 +131,7 @@ struct TrackMapView: UIViewRepresentable {
                 var coords = track.coordinates
                 let casing = RouteCasingPolyline(coordinates: &coords, count: coords.count)
                 let line = RouteGradientPolyline(coordinates: &coords, count: coords.count)
-                line.colors = track.speedsKmh.map { SpeedBand.band(forKmh: $0).uiColor }
+                line.colors = track.speedsKmh.map { SpeedBand.band(forKmh: $0).mapUIColor }
                 map.addOverlay(casing, level: .aboveRoads)
                 map.addOverlay(line, level: .aboveRoads)
                 rect = rect.union(line.boundingMapRect)
@@ -197,7 +197,7 @@ struct TrackMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var tracksID: String?
-        var lineWidth: CGFloat = 5
+        var lineWidth: CGFloat = 3
         var playheadAnnotation: PlayheadAnnotation?
         var playheadHeading: Double = 0
         var onSelectTime: ((Double) -> Void)?
@@ -218,18 +218,20 @@ struct TrackMapView: UIViewRepresentable {
                     let locations = (0..<count).map { CGFloat($0) / CGFloat(count - 1) }
                     renderer.setColors(line.colors, locations: locations)
                 } else {
-                    renderer.strokeColor = line.colors.first ?? SpeedBand.city.uiColor
+                    renderer.strokeColor = line.colors.first ?? SpeedBand.city.mapUIColor
                 }
                 renderer.lineWidth = lineWidth
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
+                renderer.alpha = 0.9
                 return renderer
             }
             if let casing = overlay as? RouteCasingPolyline {
                 let renderer = MKPolylineRenderer(polyline: casing)
                 let dark = mapView.traitCollection.userInterfaceStyle == .dark
-                renderer.strokeColor = dark ? UIColor(white: 0.05, alpha: 0.85) : UIColor.white.withAlphaComponent(0.95)
-                renderer.lineWidth = lineWidth + 4
+                // 细细的一圈浅色边，线条和底图分得开，又不显得粗
+                renderer.strokeColor = dark ? UIColor(white: 0.05, alpha: 0.6) : UIColor.white.withAlphaComponent(0.8)
+                renderer.lineWidth = lineWidth + 2
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
                 return renderer
@@ -273,41 +275,37 @@ struct TrackMapView: UIViewRepresentable {
 
         private static var dotImages: [SpeedBand: UIImage] = [:]
 
-        /// 打点：白底 + 速度颜色的圈（图片比圆点大一圈，方便点中）
+        /// 打点：速度颜色的实心小圆点 + 细白边（图片外圈透明，方便点中）
         static func dotImage(_ band: SpeedBand) -> UIImage {
             if let cached = dotImages[band] { return cached }
-            let size: CGFloat = 22
+            let size: CGFloat = 20
+            let diameter: CGFloat = 7
             let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-            let image = renderer.image { ctx in
-                let dot = CGRect(x: (size - 11) / 2, y: (size - 11) / 2, width: 11, height: 11)
-                ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 0.5), blur: 1.5,
-                                        color: UIColor.black.withAlphaComponent(0.25).cgColor)
-                UIColor.white.setFill()
+            let image = renderer.image { _ in
+                let dot = CGRect(x: (size - diameter) / 2, y: (size - diameter) / 2, width: diameter, height: diameter)
+                UIColor.white.withAlphaComponent(0.9).setFill()
+                UIBezierPath(ovalIn: dot.insetBy(dx: -1, dy: -1)).fill()
+                band.mapUIColor.setFill()
                 UIBezierPath(ovalIn: dot).fill()
-                ctx.cgContext.setShadow(offset: .zero, blur: 0, color: nil)
-                band.uiColor.setStroke()
-                let ring = UIBezierPath(ovalIn: dot.insetBy(dx: 1.5, dy: 1.5))
-                ring.lineWidth = 3
-                ring.stroke()
             }
             dotImages[band] = image
             return image
         }
 
-        /// 起点绿色、终点红色的小圆点，白边 + 阴影
+        /// 起点绿圈、终点红圈：空心小圆环，比打点大一点
         static func endpointImage(_ kind: RouteEndpointAnnotation.Kind) -> UIImage {
             let size: CGFloat = 22
+            let diameter: CGFloat = 12
             let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-            return renderer.image { ctx in
-                let rect = CGRect(x: 3, y: 3, width: size - 6, height: size - 6)
-                ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 1), blur: 3,
-                                        color: UIColor.black.withAlphaComponent(0.3).cgColor)
+            return renderer.image { _ in
+                let rect = CGRect(x: (size - diameter) / 2, y: (size - diameter) / 2, width: diameter, height: diameter)
                 UIColor.white.setFill()
-                UIBezierPath(ovalIn: rect).fill()
-                ctx.cgContext.setShadow(offset: .zero, blur: 0, color: nil)
+                UIBezierPath(ovalIn: rect.insetBy(dx: -1.5, dy: -1.5)).fill()
                 let color = kind == .start ? SpeedBand.city.uiColor : SpeedBand.fast.uiColor
-                color.setFill()
-                UIBezierPath(ovalIn: rect.insetBy(dx: 3.5, dy: 3.5)).fill()
+                color.setStroke()
+                let ring = UIBezierPath(ovalIn: rect.insetBy(dx: 1.25, dy: 1.25))
+                ring.lineWidth = 2.5
+                ring.stroke()
             }
         }
     }
@@ -319,15 +317,15 @@ final class PlayheadAnnotationView: MKAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 34, height: 34)
+        frame = CGRect(x: 0, y: 0, width: 28, height: 28)
         backgroundColor = .white
-        layer.cornerRadius = 17
+        layer.cornerRadius = 14
         layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.3
-        layer.shadowRadius = 4
-        layer.shadowOffset = CGSize(width: 0, height: 2)
+        layer.shadowOpacity = 0.22
+        layer.shadowRadius = 3
+        layer.shadowOffset = CGSize(width: 0, height: 1)
         arrow.image = UIImage(systemName: "location.north.fill",
-                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .bold))
+                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))
         arrow.tintColor = UIColor(Theme.accent)
         arrow.contentMode = .center
         arrow.frame = bounds
@@ -353,7 +351,7 @@ struct SpeedLegendView: View {
             ForEach(SpeedBand.allCases) { band in
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(band.color)
+                        .fill(band.mapColor)
                         .frame(width: 14, height: 6)
                     Text(band.label)
                         .font(.caption2)
@@ -451,13 +449,13 @@ enum RouteTimeline {
         return frames
     }
 
-    static let dotIntervals: [Double] = [5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600]
+    static let dotIntervals: [Double] = [3, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600]
 
     /// 轨迹打点：每隔相同的时间打一个点，所以开得快的地方点距大、开得慢的地方点距小，一眼能看出快慢。
-    /// 时间间隔按总时长自动选（全程大约 120 个点）；停车时同一个地方不重复打，离起终点太近的不打。
+    /// 时间间隔按总时长自动选（全程大约 200 个点）；停车时同一个地方不重复打，离起终点太近的不打。
     static func dots(from frames: [RouteFrame]) -> [RouteFrame] {
         guard let first = frames.first, let last = frames.last, last.time > 0 else { return [] }
-        let target = last.time / 120
+        let target = last.time / 200
         let interval = dotIntervals.first { $0 >= target } ?? dotIntervals[dotIntervals.count - 1]
         func meters(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
             Geo.distance(lat1: a.latitude, lon1: a.longitude, lat2: b.latitude, lon2: b.longitude)
@@ -641,7 +639,7 @@ struct FullScreenTripMap: View {
         NavigationStack {
             TrackMapView(tracks: tracks,
                          tracksID: tracksID,
-                         lineWidth: 6,
+                         lineWidth: 3.5,
                          edgePadding: UIEdgeInsets(top: 48, left: 40, bottom: 240, right: 40),
                          playhead: state?.playhead,
                          follow: follow,
