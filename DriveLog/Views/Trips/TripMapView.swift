@@ -89,7 +89,7 @@ struct TrackMapView: UIViewRepresentable {
     let tracks: [RouteTrack]
     /// 轨迹内容的标识，变了才重新画（回放时每帧都会刷新视图，不能每次都重画轨迹）
     let tracksID: String
-    var lineWidth: CGFloat = 3
+    var lineWidth: CGFloat = 2
     var interactive: Bool = true
     var edgePadding = UIEdgeInsets(top: 64, left: 36, bottom: 64, right: 36)
     var playhead: Playhead? = nil
@@ -197,7 +197,7 @@ struct TrackMapView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var tracksID: String?
-        var lineWidth: CGFloat = 3
+        var lineWidth: CGFloat = 2
         var playheadAnnotation: PlayheadAnnotation?
         var playheadHeading: Double = 0
         var onSelectTime: ((Double) -> Void)?
@@ -231,7 +231,7 @@ struct TrackMapView: UIViewRepresentable {
                 let dark = mapView.traitCollection.userInterfaceStyle == .dark
                 // 细细的一圈浅色边，线条和底图分得开，又不显得粗
                 renderer.strokeColor = dark ? UIColor(white: 0.05, alpha: 0.6) : UIColor.white.withAlphaComponent(0.8)
-                renderer.lineWidth = lineWidth + 2
+                renderer.lineWidth = lineWidth + 1.5
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
                 return renderer
@@ -639,7 +639,7 @@ struct FullScreenTripMap: View {
         NavigationStack {
             TrackMapView(tracks: tracks,
                          tracksID: tracksID,
-                         lineWidth: 3.5,
+                         lineWidth: 2.5,
                          edgePadding: UIEdgeInsets(top: 48, left: 40, bottom: 240, right: 40),
                          playhead: state?.playhead,
                          follow: follow,

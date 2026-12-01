@@ -316,7 +316,7 @@ struct LastTripCard: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(Color.primary.opacity(0.05))
                 if let route {
-                    TrackMapView(tracks: [route], tracksID: trip.id.uuidString, lineWidth: 3, interactive: false,
+                    TrackMapView(tracks: [route], tracksID: trip.id.uuidString, lineWidth: 2, interactive: false,
                                  edgePadding: UIEdgeInsets(top: 24, left: 24, bottom: 24, right: 24),
                                  showsDots: false)
                         .allowsHitTesting(false)
