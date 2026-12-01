@@ -31,7 +31,7 @@ struct ExportCenterView: View {
             }
 
             if let lastExport {
-                Section("刚刚导出") {
+                SettingsSection("刚刚导出") {
                     Text(lastExport.lastPathComponent)
                         .font(.subheadline)
                     ShareLink(item: lastExport) {
@@ -45,6 +45,9 @@ struct ExportCenterView: View {
                 }
             }
         }
+        // 这一页全是普通按钮：黑字黑图标
+        .tint(Color.primary)
+        .settingsList()
         .navigationTitle("导出 CSV")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: Binding(get: { exportURL.map(IdentifiableURL.init) },

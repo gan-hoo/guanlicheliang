@@ -11,13 +11,13 @@ struct ShortcutGuideView: View {
                     .font(.subheadline)
             }
 
-            Section("准备") {
+            SettingsSection("准备") {
                 GuideStep(number: 1, text: "定位权限：设置 → 行车记录 → 位置 → 选「始终」，并打开「精确位置」。")
                 GuideStep(number: 2, text: "通知权限：设置 → 行车记录 → 通知 → 允许通知（用于确认自动化真的运行了）。")
                 GuideStep(number: 3, text: "先手动打开一次本 App，完成上面两项授权。")
             }
 
-            Section("自动化一：连接 CarPlay → 开始记录") {
+            SettingsSection("自动化一：连接 CarPlay → 开始记录") {
                 GuideStep(number: 1, text: "打开「快捷指令」App，点底部「自动化」。")
                 GuideStep(number: 2, text: "点右上角「+」（第一次用是「新建自动化」/「创建个人自动化」）。")
                 GuideStep(number: 3, text: "在列表里选择「CarPlay」。")
@@ -26,14 +26,14 @@ struct ShortcutGuideView: View {
                 GuideStep(number: 6, text: "点右上角「完成」。")
             }
 
-            Section("自动化二：断开 CarPlay → 停止并保存") {
+            SettingsSection("自动化二：断开 CarPlay → 停止并保存") {
                 GuideStep(number: 1, text: "同样在「自动化」里点「+」→ 选择「CarPlay」。")
                 GuideStep(number: 2, text: "这次勾选「断开连接」，选择「立即运行」，点「下一步」。")
                 GuideStep(number: 3, text: "「新建空白自动化」→「添加操作」→ 搜索「行车记录」→ 选择「停止记录并保存」。")
                 GuideStep(number: 4, text: "点「完成」。")
             }
 
-            Section("如何确认生效") {
+            SettingsSection("如何确认生效") {
                 GuideStep(number: 1, text: "连上 CarPlay 后会收到通知「开始记录行程」。")
                 GuideStep(number: 2, text: "断开后会收到通知「行程已保存：12.3 km · 18分 · 最高 98 km/h」。")
                 GuideStep(number: 3, text: "短于 100 m 的行程（例如停着插了一下线）会自动丢弃，并通知「行程过短，未保存」。")
@@ -53,13 +53,16 @@ struct ShortcutGuideView: View {
                     } label: {
                         Label("测试：开始记录", systemImage: "play.circle")
                     }
+                    .tint(Color.primary)
                 }
             } header: {
                 Text("手动测试")
+                    .settingsHeader()
             } footer: {
                 Text("也可以在「快捷指令」App 里直接运行「开始记录行程」/「停止记录并保存」来测试。")
             }
         }
+        .settingsList()
         .navigationTitle("快捷指令自动化")
         .navigationBarTitleDisplayMode(.inline)
     }

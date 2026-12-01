@@ -55,6 +55,7 @@ struct VehicleDetailView: View {
                         } label: {
                             Label("设为当前车辆", systemImage: "checkmark.circle")
                         }
+                        .tint(Color.primary)
                     }
                 }
 
@@ -72,13 +73,15 @@ struct VehicleDetailView: View {
                     } label: {
                         Label("校正里程表读数", systemImage: "gauge.with.needle")
                     }
+                    .tint(Color.primary)
                 } header: {
                     Text("里程")
+                        .settingsHeader()
                 } footer: {
                     Text("依据：\(reading.source) \(Fmt.odometer(reading.value))（\(Fmt.dateTimeShort.string(from: reading.date))）+ 之后记录的行程 \(Fmt.km(addedKm))")
                 }
 
-                Section("统计") {
+                SettingsSection("统计") {
                     InfoRow(title: "记录的行程", value: "\(vehicleTrips.count) 段 · \(Fmt.km(vehicleTrips.reduce(0) { $0 + $1.distance } / 1000))")
                     InfoRow(title: "加油次数", value: "\(vehicleFuel.count) 次")
                     InfoRow(title: "平均油耗", value: Fmt.economy(analysis.averageEconomy))
@@ -92,7 +95,7 @@ struct VehicleDetailView: View {
                     }
                 }
 
-                Section("信息") {
+                SettingsSection("信息") {
                     InfoRow(title: "品牌", value: vehicle.brand.isEmpty ? "—" : vehicle.brand)
                     InfoRow(title: "型号", value: vehicle.modelName.isEmpty ? "—" : vehicle.modelName)
                     InfoRow(title: "年份", value: vehicle.year.map { "\($0)" } ?? "—")
@@ -113,6 +116,7 @@ struct VehicleDetailView: View {
             }
             .listRowBackground(Theme.rowFill)
         }
+        .settingsList()
         .appBackground()
         .navigationTitle(vehicle.displayName)
         .navigationBarTitleDisplayMode(.inline)

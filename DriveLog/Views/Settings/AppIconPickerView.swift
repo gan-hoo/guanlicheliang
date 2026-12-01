@@ -42,7 +42,7 @@ struct AppIconPickerView: View {
                                 if currentIconName == option.iconName {
                                     Image(systemName: "checkmark")
                                         .font(.body.weight(.semibold))
-                                        .foregroundStyle(.tint)
+                                        .foregroundStyle(.primary)
                                 }
                             }
                             .padding(.vertical, 4)
@@ -52,6 +52,7 @@ struct AppIconPickerView: View {
             }
             .listRowBackground(Theme.rowFill)
         }
+        .settingsList()
         .appBackground()
         .navigationTitle("更换图标")
         .navigationBarTitleDisplayMode(.inline)

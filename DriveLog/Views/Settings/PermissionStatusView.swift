@@ -33,7 +33,9 @@ struct PermissionStatusView: View {
                 }
                 Button("打开系统设置") { SystemSettings.open() }
             }
+            .tint(Color.primary)
         }
+        .settingsList()
         .navigationTitle("权限")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -71,10 +73,13 @@ private struct StatusRow: View {
     let value: String
 
     var body: some View {
-        HStack {
-            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(ok ? Color.green : Color.orange)
+        HStack(spacing: 14) {
+            Image(systemName: ok ? "checkmark.circle" : "exclamationmark.triangle")
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(ok ? Color.primary : Color.orange)
+                .frame(width: 26)
             Text(title)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             Spacer()
             Text(value)
                 .foregroundStyle(.secondary)

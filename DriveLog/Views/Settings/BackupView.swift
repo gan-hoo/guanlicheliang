@@ -25,6 +25,7 @@ struct BackupView: View {
                 } label: {
                     Label("立即备份全部数据", systemImage: "externaldrive.badge.plus")
                 }
+                .tint(Color.primary)
                 .disabled(isWorking)
                 if isWorking {
                     HStack {
@@ -35,12 +36,13 @@ struct BackupView: View {
                 }
             } header: {
                 Text("备份")
+                    .settingsHeader()
             } footer: {
                 Text("备份包含车辆、加油、费用、行程、GPS 轨迹和照片，保存在「文件」→ 我的 iPhone → 行车记录 → 备份。\n⚠️ 这个文件夹会随 App 一起删除！请点备份文件旁的「存到…」，把它存到 iCloud 云盘或电脑上。")
             }
 
             if !backups.isEmpty {
-                Section("已有备份") {
+                SettingsSection("已有备份") {
                     ForEach(backups, id: \.self) { url in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(url.deletingPathExtension().lastPathComponent)
@@ -86,15 +88,18 @@ struct BackupView: View {
                 } label: {
                     Label("从「文件」选择备份恢复…", systemImage: "arrow.counterclockwise.circle")
                 }
+                .tint(Color.primary)
                 .disabled(isWorking || recorder.isRecording)
             } header: {
                 Text("恢复")
+                    .settingsHeader()
             } footer: {
                 Text(recorder.isRecording
                      ? "正在记录行程，停止后才能恢复。"
                      : "恢复会用备份里的数据完整替换当前所有数据（车辆、加油、费用、行程、轨迹、照片）。")
             }
         }
+        .settingsList()
         .navigationTitle("备份与恢复")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)

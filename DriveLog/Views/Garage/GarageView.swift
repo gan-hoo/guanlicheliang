@@ -48,17 +48,19 @@ struct GarageView: View {
                         Button {
                             showAddVehicle = true
                         } label: {
-                            Label("添加车辆", systemImage: "plus.circle.fill")
+                            Label("添加车辆", systemImage: "plus.circle")
                         }
+                        .tint(Color.primary)
                     } header: {
                         Text("车辆")
+                            .settingsHeader()
                     } footer: {
                         Text("左滑删除，右滑设为当前车辆。新行程会自动归到当前车辆。")
                     }
 
                     Section {
                         Toggle(isOn: $autoDetectDriving) {
-                            Label("自动检测驾驶", systemImage: "car.side.fill")
+                            Label("自动检测驾驶", systemImage: "car")
                         }
                         .onChange(of: autoDetectDriving) { _, _ in
                             TripRecorder.shared.updateAutoDetection()
@@ -72,19 +74,20 @@ struct GarageView: View {
                             PermissionStatusView()
                         } label: {
                             HStack {
-                                Label("定位与通知权限", systemImage: "location.circle")
+                                Label("定位与通知权限", systemImage: "location")
                                 Spacer()
                                 Text(recorder.hasFullBackgroundPermission ? "正常" : "需要处理")
-                                    .foregroundStyle(recorder.hasFullBackgroundPermission ? Color.green : Color.orange)
+                                    .foregroundStyle(recorder.hasFullBackgroundPermission ? Color.secondary : Color.orange)
                             }
                         }
                     } header: {
                         Text("自动记录")
+                            .settingsHeader()
                     } footer: {
                         Text("自动检测驾驶：忘了点开始、也没连 CarPlay 时，车速持续超过约 20 km/h 会自动开始记录，停车超过 5 分钟自动结束保存。已经在记录时不会重复开始。需要定位权限为「始终」。")
                     }
 
-                    Section("数据") {
+                    SettingsSection("数据") {
                         NavigationLink {
                             ExpenseCategoryManagerView()
                         } label: {
@@ -93,7 +96,7 @@ struct GarageView: View {
                         NavigationLink {
                             MaintenanceListView()
                         } label: {
-                            Label("保养提醒", systemImage: "bell.badge")
+                            Label("保养提醒", systemImage: "bell")
                         }
                         NavigationLink {
                             ExportCenterView()
@@ -107,7 +110,7 @@ struct GarageView: View {
                         }
                     }
 
-                    Section("通用") {
+                    SettingsSection("通用") {
                         Picker(selection: $currencyCode) {
                             ForEach(AppSettings.currencies) { option in
                                 Text("\(option.name) \(option.code)").tag(option.code)
@@ -115,15 +118,21 @@ struct GarageView: View {
                         } label: {
                             Label("货币", systemImage: "dollarsign.circle")
                         }
+                        .tint(Color.secondary)
                         NavigationLink {
                             AppIconPickerView()
                         } label: {
-                            Label("更换图标", systemImage: "app.badge")
+                            Label("更换图标", systemImage: "app")
                         }
                     }
 
-                    Section("关于") {
-                        InfoRow(title: "版本", value: appVersion)
+                    SettingsSection("关于") {
+                        HStack {
+                            Label("版本", systemImage: "info.circle")
+                            Spacer()
+                            Text(appVersion)
+                                .foregroundStyle(.secondary)
+                        }
                         Text("数据只保存在本机。侧载的 App 一旦删除，数据会一起丢失，请定期在「备份与恢复」里导出备份，并存到 iCloud 云盘等其他位置。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -131,6 +140,7 @@ struct GarageView: View {
                 }
                 .listRowBackground(Theme.rowFill)
             }
+            .settingsList()
             .tabSwitchEffect(.garage)
             .appBackground()
             .navigationTitle("车辆与设置")
